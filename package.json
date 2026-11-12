@@ -1,7 +1,7 @@
 {
   "name": "my-english-adventure-mobile",
   "version": "1.0.0",
-  "main": "index.ts",
+  "main": "expo-router/entry",
   "dependencies": {
     "expo": "~57.0.31",
     "expo-constants": "~57.0.22",
