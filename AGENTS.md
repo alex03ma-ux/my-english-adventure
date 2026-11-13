@@ -149,3 +149,13 @@ npx expo install --fix      # Corregir versiones incompatibles
 Estos roles representan responsabilidades propuestas. No son agentes independientes activos automáticamente.
 
 No iniciar agentes especializados ni delegar trabajo automáticamente. Si se propone utilizarlos, explicar su alcance y solicitar autorización. Todos deben respetar estas instrucciones y los límites de la tarea aprobada.
+
+### Configuración inicial de responsabilidades
+
+- La coordinación permanece en la conversación principal: delimita tareas, solicita aprobación, asigna archivos y consolida resultados.
+- Los perfiles de desarrollo, QA y documentación están en `.codex/agents/`. Su existencia no autoriza su activación; cada delegación requiere autorización explícita de la usuaria.
+- Ningún agente puede ampliar el alcance aprobado ni delegar a otros agentes sin nueva autorización explícita.
+- Un solo agente puede modificar código a la vez, incluida la coordinación. QA revisa y reporta sin corregir automáticamente. Documentación solo escribe en archivos expresamente autorizados y registra información comprobada y decisiones aprobadas.
+- No inspeccionar, leer, incluir en búsquedas ni preparar en Git `src/features/daily-verbs/database`.
+- Los perfiles no conceden permisos adicionales ni sustituyen las restricciones de la sesión. No acceder a otros proyectos, secretos ni configuraciones globales.
+- Entregables, autorizaciones y prueba controlada de perfiles: `docs/FLUJO_AGENTES.md`.
