@@ -23,6 +23,19 @@ export default function FloatingMenu({ onHome, onProject }: Props) {
   const modeRef = useRef<'hover' | 'pinned' | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const open = mode !== null;
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+        closeTimer.current = null;
+        modeRef.current = null;
+        setMode(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
   const cancelClose = () => {
     if (closeTimer.current !== null) clearTimeout(closeTimer.current);
     closeTimer.current = null;
@@ -44,6 +57,7 @@ export default function FloatingMenu({ onHome, onProject }: Props) {
     }
   };
   const { width } = useWindowDimensions();
+  const panoramaMargin = Math.max(0, (width - theme.layout.maxWidth) / 2);
   const close = () => changeMode(null);
   const navigate = (action: 'home' | 'project') => {
     close();
@@ -57,19 +71,12 @@ export default function FloatingMenu({ onHome, onProject }: Props) {
       if (modeRef.current !== 'pinned') changeMode('hover');
     }
   };
-  return (
-    <>
-      <Pressable testID="menu-trigger" accessibilityRole="button" accessibilityLabel="Abrir menú"
-        accessibilityState={{ expanded: open }} onPress={() => changeMode('pinned')}
-        onHoverIn={openOnHover} onHoverOut={leaveHover} style={styles.trigger}>
-        <AppIcon name="menu" color={theme.colors.white} size={30} />
-      </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
-        <View style={styles.overlay}>
+  const panel = (
+        <View style={Platform.OS === 'web' ? styles.webOverlay : styles.overlay}>
           <Pressable testID="menu-backdrop" accessibilityRole="button" accessibilityLabel="Cerrar menú"
             onPress={close} style={styles.backdrop} />
           <Pressable testID="menu-panel" accessible={false} onHoverIn={cancelClose} onHoverOut={leaveHover}
-            style={[styles.panel, { width: Math.min(380, width - 24) }]}>
+            style={[styles.panel, { width: Math.min(380, width - 24), marginLeft: panoramaMargin }]}>
           <SafeAreaView style={{ flex: 1 }} accessibilityViewIsModal onAccessibilityEscape={close}>
             <ScrollView contentContainerStyle={styles.panelContent}>
               <View style={styles.panelControls}>
@@ -102,13 +109,26 @@ export default function FloatingMenu({ onHome, onProject }: Props) {
           </SafeAreaView>
           </Pressable>
         </View>
-      </Modal>
+  );
+  return (
+    <>
+      <Pressable testID="menu-trigger" accessibilityRole="button" accessibilityLabel="Abrir menú"
+        accessibilityState={{ expanded: open }} onPress={() => changeMode('pinned')}
+        onHoverIn={openOnHover} onHoverOut={leaveHover} style={[styles.trigger, { left: panoramaMargin + 12 }]}>
+        <AppIcon name="menu" color={theme.colors.white} size={30} />
+      </Pressable>
+      {Platform.OS === 'web' ? (open && panel) : (
+        <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+          {panel}
+        </Modal>
+      )}
     </>
   );
 }
 const styles = StyleSheet.create({
   trigger: { position: 'absolute', top: 12, left: 12, zIndex: 20, width: 56, height: 56, borderRadius: 28, borderWidth: 2, borderColor: '#CBB3FF', backgroundColor: theme.colors.deepPurple, alignItems: 'center', justifyContent: 'center', boxShadow: '0px 3px 10px rgba(30,0,80,0.25)' },
   overlay: { flex: 1 },
+  webOverlay: { ...StyleSheet.absoluteFill, zIndex: 19 },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(14,12,48,0.45)' },
   panel: { height: '100%', backgroundColor: theme.colors.deepPurple, borderTopRightRadius: 32, borderBottomRightRadius: 32, borderRightWidth: 2, borderColor: theme.colors.purple },
   panelContent: { padding: 18, gap: 18 },
