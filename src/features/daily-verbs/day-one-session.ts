@@ -1,0 +1,133 @@
+import { VERBS_PER_DAY, validateDailyAssignment } from './daily-progress';
+import { evaluateExercise, validateMultipleChoiceExercise } from './exercise-evaluation';
+import type { DailyPracticeResult, DailyVerbExercise, ExerciseAttempt } from './exercise.types';
+
+export const QUESTIONS_PER_VERB = 3;
+export const DAY_ONE_QUESTION_COUNT = VERBS_PER_DAY * QUESTIONS_PER_VERB;
+export const TEMPORARY_PROGRESS_NOTICE =
+  'Práctica local: el progreso es temporal y se pierde al salir o recargar. No se guarda en tu cuenta.';
+
+export interface DayOneSession {
+  lessonId: string;
+  exercises: readonly DailyVerbExercise[];
+  currentIndex: number;
+  attempts: readonly ExerciseAttempt[];
+  solvedExerciseIds: readonly string[];
+  phase: 'practice' | 'completed';
+}
+
+export interface DayOneSummary extends DailyPracticeResult {
+  totalAttempts: number;
+  incorrectAttempts: number;
+  firstTryCorrectAnswers: number;
+}
+
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const value = random();
+    if (!Number.isFinite(value) || value < 0 || value >= 1) {
+      throw new Error('El generador aleatorio debe devolver un valor entre 0 y 1, sin incluir 1.');
+    }
+    const j = Math.floor(value * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+// Content-independent: future callers may supply another approved collection.
+// This does not select previous days or read mastery. Each round draws at most
+// one question per verb; options and questions are copied, never changed in place.
+export function mixPracticeExercises<T extends DailyVerbExercise>(
+  exercises: readonly T[], random: () => number = Math.random,
+): T[] {
+  const ids = [...new Set(exercises.map(exercise => exercise.verbId))];
+  const groups = new Map(ids.map(id => [id, shuffled(exercises.filter(e => e.verbId === id), random)]));
+  const result: T[] = [];
+  while ([...groups.values()].some(group => group.length > 0)) {
+    const round = shuffled(ids.filter(id => groups.get(id)!.length > 0), random);
+    if (round.length > 1 && round[0] === result.at(-1)?.verbId) {
+      [round[0], round[1]] = [round[1], round[0]];
+    }
+    for (const id of round) {
+      const exercise = groups.get(id)!.shift()!;
+      result.push({
+        ...exercise,
+        options: shuffled((exercise.options ?? []).map(option => ({ ...option })), random),
+      });
+    }
+  }
+  return result;
+}
+
+// Session objects live only in the caller's memory. No student account,
+// persistence, calendar advancement or mastery changes are performed here.
+export function createDayOneSession(
+  lessonId: string,
+  exercises: readonly DailyVerbExercise[],
+  random: () => number = Math.random,
+): DayOneSession {
+  const verbIds = [...new Set(exercises.map(exercise => exercise.verbId))];
+  const assignmentValid = validateDailyAssignment({
+    id: lessonId, studentId: 'local-practice', dayNumber: 1,
+    verbIds, status: 'pending', assignedAt: '',
+  });
+  if (!lessonId.trim() || !assignmentValid || exercises.length !== DAY_ONE_QUESTION_COUNT ||
+      new Set(exercises.map(exercise => exercise.id)).size !== exercises.length ||
+      verbIds.some(id => exercises.filter(exercise => exercise.verbId === id).length !== QUESTIONS_PER_VERB)) {
+    throw new Error('El Día 1 requiere cinco verbos y tres preguntas diferentes por verbo.');
+  }
+  exercises.forEach(validateMultipleChoiceExercise);
+  return {
+    lessonId,
+    exercises: mixPracticeExercises(exercises, random),
+    currentIndex: 0, attempts: [], solvedExerciseIds: [], phase: 'practice',
+  };
+}
+
+export function submitDayOneAnswer(
+  session: DayOneSession,
+  exerciseId: string,
+  selectedOptionId: string,
+  attemptedAt?: string,
+): DayOneSession {
+  const exercise = session.exercises[session.currentIndex];
+  // Ignore stale UI events and repeated submissions of already solved questions.
+  if (session.phase !== 'practice' || exercise?.id !== exerciseId ||
+      session.solvedExerciseIds.includes(exerciseId)) return session;
+  const attempt = evaluateExercise(exercise, selectedOptionId, attemptedAt);
+  return {
+    ...session,
+    attempts: [...session.attempts, attempt],
+    solvedExerciseIds: attempt.isCorrect
+      ? [...session.solvedExerciseIds, exerciseId]
+      : session.solvedExerciseIds,
+  };
+}
+
+export function advanceDayOneSession(session: DayOneSession, exerciseId: string): DayOneSession {
+  if (session.phase !== 'practice' || session.exercises[session.currentIndex]?.id !== exerciseId ||
+      !session.solvedExerciseIds.includes(exerciseId)) return session;
+  if (session.currentIndex === session.exercises.length - 1) {
+    return session.solvedExerciseIds.length === DAY_ONE_QUESTION_COUNT
+      ? { ...session, phase: 'completed' } : session;
+  }
+  return { ...session, currentIndex: session.currentIndex + 1 };
+}
+
+export function getDayOneSummary(session: DayOneSession): DayOneSummary | null {
+  if (session.phase !== 'completed' || session.solvedExerciseIds.length !== DAY_ONE_QUESTION_COUNT) return null;
+  const firstAttempts = new Map<string, ExerciseAttempt>();
+  for (const attempt of session.attempts) {
+    if (!firstAttempts.has(attempt.exerciseId)) firstAttempts.set(attempt.exerciseId, attempt);
+  }
+  return {
+    lessonId: session.lessonId,
+    totalQuestions: session.exercises.length,
+    correctAnswers: session.solvedExerciseIds.length,
+    totalAttempts: session.attempts.length,
+    incorrectAttempts: session.attempts.filter(attempt => !attempt.isCorrect).length,
+    firstTryCorrectAnswers: [...firstAttempts.values()].filter(attempt => attempt.isCorrect).length,
+    attempts: session.attempts.map(attempt => ({ ...attempt })),
+  };
+}
