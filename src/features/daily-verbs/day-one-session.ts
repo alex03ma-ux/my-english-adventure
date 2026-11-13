@@ -1,5 +1,5 @@
 import { VERBS_PER_DAY, validateDailyAssignment } from './daily-progress';
-import { evaluateExercise, validateMultipleChoiceExercise } from './exercise-evaluation';
+import { evaluateExercise, validatePracticeExercise } from './exercise-evaluation';
 import type { DailyPracticeResult, DailyVerbExercise, ExerciseAttempt } from './exercise.types';
 
 export const QUESTIONS_PER_VERB = 3;
@@ -53,7 +53,9 @@ export function mixPracticeExercises<T extends DailyVerbExercise>(
       const exercise = groups.get(id)!.shift()!;
       result.push({
         ...exercise,
-        options: shuffled((exercise.options ?? []).map(option => ({ ...option })), random),
+        ...(exercise.type === 'multiple-choice'
+          ? { options: shuffled(exercise.options!.map(option => ({ ...option })), random) }
+          : {}),
       });
     }
   }
@@ -77,7 +79,7 @@ export function createDayOneSession(
       verbIds.some(id => exercises.filter(exercise => exercise.verbId === id).length !== QUESTIONS_PER_VERB)) {
     throw new Error('El Día 1 requiere cinco verbos y tres preguntas diferentes por verbo.');
   }
-  exercises.forEach(validateMultipleChoiceExercise);
+  exercises.forEach(validatePracticeExercise);
   return {
     lessonId,
     exercises: mixPracticeExercises(exercises, random),
@@ -88,14 +90,15 @@ export function createDayOneSession(
 export function submitDayOneAnswer(
   session: DayOneSession,
   exerciseId: string,
-  selectedOptionId: string,
+  studentAnswer: string,
   attemptedAt?: string,
 ): DayOneSession {
   const exercise = session.exercises[session.currentIndex];
   // Ignore stale UI events and repeated submissions of already solved questions.
   if (session.phase !== 'practice' || exercise?.id !== exerciseId ||
       session.solvedExerciseIds.includes(exerciseId)) return session;
-  const attempt = evaluateExercise(exercise, selectedOptionId, attemptedAt);
+  if (exercise.type === 'fill-in-the-blank' && !studentAnswer.trim()) return session;
+  const attempt = evaluateExercise(exercise, studentAnswer, attemptedAt);
   return {
     ...session,
     attempts: [...session.attempts, attempt],

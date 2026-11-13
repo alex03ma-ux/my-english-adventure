@@ -26,6 +26,37 @@ function seeded(seed: number) {
 }
 
 describe('Mezcla de práctica independiente del contenido', () => {
+  test('Conserva textos, claves y tipos en una sesión mixta; cuenta escritura vacía, errores y aciertos', () => {
+    const source = questions().map((exercise, i) => i % 3 === 0
+      ? { ...exercise, type: 'fill-in-the-blank' as const, question: 'I ___ tomorrow.', options: undefined, correctAnswer: 'will work' }
+      : exercise);
+    const before = JSON.stringify(source);
+    let session = createMixedSession('mixed', source, seeded(12));
+    const order = session.exercises;
+    expect(order.filter(e => e.type === 'fill-in-the-blank')).toHaveLength(5);
+    for (const exercise of order) {
+      const original = source.find(e => e.id === exercise.id)!;
+      expect(exercise.question).toBe(original.question);
+      expect(exercise.correctAnswer).toBe(original.correctAnswer);
+      expect(exercise.type).toBe(original.type);
+      if (exercise.type === 'fill-in-the-blank') {
+        expect(exercise.options).toBeUndefined();
+        expect(submitDayOneAnswer(session, exercise.id, '\t  ')).toBe(session);
+        session = submitDayOneAnswer(session, exercise.id, 'will worked', date);
+        expect(advanceDayOneSession(session, exercise.id)).toBe(session);
+      }
+      session = submitDayOneAnswer(session, exercise.id, exercise.type === 'fill-in-the-blank'
+        ? ' WILL WORK ' : exercise.correctAnswer, date);
+      expect(submitDayOneAnswer(session, exercise.id, exercise.correctAnswer, date)).toBe(session);
+      expect(getDayOneSummary(session)).toBeNull();
+      session = advanceDayOneSession(session, exercise.id);
+      expect(session.exercises).toBe(order);
+    }
+    expect(getDayOneSummary(session)).toMatchObject({
+      totalQuestions: 15, correctAnswers: 15, totalAttempts: 20, incorrectAttempts: 5, firstTryCorrectAnswers: 10,
+    });
+    expect(JSON.stringify(source)).toBe(before);
+  });
   test('Mezcla sin pérdidas, intercala verbos y no modifica el origen', () => {
     const source = questions(); const before = JSON.stringify(source);
     for (let seed = 0; seed < 30; seed++) {

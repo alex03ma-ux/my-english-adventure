@@ -42,11 +42,22 @@ describe('Contenido aprobado del Día 1', () => {
         .toEqual(['present', 'past', 'future']);
     }
   });
-  test('Cada pregunta tiene una sola opción correcta y explicación', () => {
+  test('Hay diez preguntas de selección y cinco escritas, una escrita por verbo', () => {
+    expect(DAY_ONE_EXERCISES.filter(e => e.type === 'multiple-choice')).toHaveLength(10);
+    expect(DAY_ONE_EXERCISES.filter(e => e.type === 'fill-in-the-blank')).toHaveLength(5);
+    expect(DAY_ONE_EXERCISES.filter(e => e.type === 'fill-in-the-blank').map(e => [e.verbId, e.tense]))
+      .toEqual([['go', 'present'], ['eat', 'past'], ['work', 'future'], ['buy', 'present'], ['drive', 'past']]);
+  });
+  test('Cada pregunta tiene una respuesta válida, sin opciones en escritura', () => {
     for (const exercise of DAY_ONE_EXERCISES) {
-      expect(exercise.options).toHaveLength(3);
-      expect(new Set(exercise.options!.map(o => o.text)).size).toBe(3);
-      expect(exercise.options!.filter(o => evaluateExercise(exercise, o.id).isCorrect)).toHaveLength(1);
+      if (exercise.type === 'multiple-choice') {
+        expect(exercise.options).toHaveLength(3);
+        expect(new Set(exercise.options!.map(o => o.text)).size).toBe(3);
+        expect(exercise.options!.filter(o => evaluateExercise(exercise, o.id).isCorrect)).toHaveLength(1);
+      } else {
+        expect(exercise.options).toBeUndefined();
+        expect(evaluateExercise(exercise, exercise.correctAnswer).isCorrect).toBe(true);
+      }
       expect(exercise.explanation).toBeTruthy();
     }
   });
@@ -54,10 +65,15 @@ describe('Contenido aprobado del Día 1', () => {
     let session = createDayOneSession(DAY_ONE_LESSON.id, DAY_ONE_EXERCISES);
     for (const exercise of session.exercises) {
       expect(advanceDayOneSession(session, exercise.id)).toBe(session);
-      const wrong = exercise.options!.find(o => o.id !== exercise.correctAnswer)!;
-      session = submitDayOneAnswer(session, exercise.id, wrong.id);
+      const wrong = exercise.type === 'multiple-choice'
+        ? exercise.options!.find(o => o.id !== exercise.correctAnswer)!.id : 'incorrect';
+      if (exercise.type === 'fill-in-the-blank') {
+        expect(submitDayOneAnswer(session, exercise.id, '   ')).toBe(session);
+      }
+      session = submitDayOneAnswer(session, exercise.id, wrong);
       expect(advanceDayOneSession(session, exercise.id)).toBe(session);
-      session = submitDayOneAnswer(session, exercise.id, exercise.correctAnswer);
+      session = submitDayOneAnswer(session, exercise.id, exercise.type === 'fill-in-the-blank'
+        ? ` ${exercise.correctAnswer.toUpperCase()} ` : exercise.correctAnswer);
       expect(submitDayOneAnswer(session, exercise.id, exercise.correctAnswer)).toBe(session);
       expect(getDayOneSummary(session)).toBeNull();
       session = advanceDayOneSession(session, exercise.id);
@@ -96,7 +112,12 @@ describe('Contenido aprobado del Día 1', () => {
         expect(feedback.before + feedback.answer + feedback.after).toBe(content.completedSentence);
       }
       expect(getDayOneFeedback(content, false)).toEqual({ correct: false, message: 'Todavía no. Inténtalo nuevamente.' });
-      expect(content.options!.filter(o => evaluateExercise(exercise, o.id).isCorrect)).toHaveLength(1);
+      if (content.type === 'multiple-choice') {
+        expect(content.options!.filter(o => evaluateExercise(exercise, o.id).isCorrect)).toHaveLength(1);
+      } else {
+        expect(exercise.options).toBeUndefined();
+        expect(evaluateExercise(exercise, content.correctAnswer).isCorrect).toBe(true);
+      }
     }
   });
   test('La mezcla conserva un presente, pasado y futuro por verbo y no fija su secuencia', () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import AppButton from '../components/AppButton';
@@ -17,9 +17,10 @@ export default function DayOneScreen() {
   const [verbIndex, setVerbIndex] = useState(0);
   const [session, setSession] = useState(newSession);
   const [selection, setSelection] = useState<{ exerciseId: string; optionId: string } | null>(null);
+  const [written, setWritten] = useState<{ exerciseId: string; text: string } | null>(null);
   const scroll = useRef<ScrollView>(null);
   const reset = useCallback(() => {
-    setStudying(true); setVerbIndex(0); setSession(newSession()); setSelection(null);
+    setStudying(true); setVerbIndex(0); setSession(newSession()); setSelection(null); setWritten(null);
   }, []);
   // Re-entering this route starts fresh, even if a navigator kept it mounted.
   useFocusEffect(useCallback(() => { reset(); }, [reset]));
@@ -36,10 +37,14 @@ export default function DayOneScreen() {
   const bilingualFeedback = feedback ? getDayOneFeedback(exerciseContent, feedback.isCorrect) : null;
   const summary = getDayOneSummary(session);
   const selectedOption = selection?.exerciseId === exercise.id ? selection.optionId : null;
+  const writing = exercise.type === 'fill-in-the-blank';
+  const writtenText = written?.exerciseId === exercise.id ? written.text : '';
+  const answer = writing ? writtenText : selectedOption;
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView ref={scroll} contentContainerStyle={styles.scroll}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView ref={scroll} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.page}>
           <Text style={styles.eyebrow}>MY ENGLISH ADVENTURE · PRÁCTICA LOCAL</Text>
           <Text accessibilityRole="header" style={styles.title}>Día 1 · Cinco verbos</Text>
@@ -81,9 +86,17 @@ export default function DayOneScreen() {
           ) : (
             <View style={styles.card}>
               <Text style={styles.caption}>PREGUNTA {session.currentIndex + 1} DE 15 · {TENSE_LABELS[exerciseContent.tense]}</Text>
-              <Text style={styles.body}>Verbo: {DAY_ONE_LESSON.verbs.find(v => v.id === exercise.verbId)?.baseForm} · Elige la forma que completa la frase.</Text>
+              <Text style={styles.body}>Verbo: {DAY_ONE_LESSON.verbs.find(v => v.id === exercise.verbId)?.baseForm} · {writing ? 'Escribe únicamente la forma verbal que falta, no la oración completa. Ejemplo con otro verbo: ‘I ___ English every day.’ → escribe ‘study’.' : 'Elige la forma que completa la frase.'}</Text>
               <Text accessibilityRole="header" style={styles.heading}>{exercise.question}</Text>
-              <View accessibilityRole="radiogroup" accessibilityLabel="Opciones de respuesta" style={styles.options}>
+              {writing ? (
+                <View style={styles.options}>
+                  <Text style={styles.body}>Tu respuesta en inglés</Text>
+                  <TextInput key={exercise.id} accessibilityLabel="Forma verbal en inglés"
+                    value={writtenText} editable={!solved} autoCapitalize="none" autoCorrect={false}
+                    spellCheck={false} textContentType="none" style={[styles.option, styles.english]}
+                    onChangeText={text => setWritten({ exerciseId: exercise.id, text })} />
+                </View>
+              ) : <View accessibilityRole="radiogroup" accessibilityLabel="Opciones de respuesta" style={styles.options}>
                 {exercise.options!.map(option => (
                   <Pressable key={option.id} accessibilityRole="radio" disabled={solved}
                     accessibilityState={{ checked: selectedOption === option.id, disabled: solved }}
@@ -92,7 +105,7 @@ export default function DayOneScreen() {
                     <Text style={styles.english}>{selectedOption === option.id ? '● ' : '○ '}{option.text}</Text>
                   </Pressable>
                 ))}
-              </View>
+              </View>}
               <Text style={styles.body}>Intentos en esta pregunta: {attempts.length} · Resueltas: {session.solvedExerciseIds.length}/15</Text>
               {feedback && (
                 <View accessibilityLiveRegion="polite" style={[styles.feedback, feedback.isCorrect ? styles.correct : styles.incorrect]}>
@@ -113,16 +126,18 @@ export default function DayOneScreen() {
                   onPress={() => {
                     setSession(previous => advanceDayOneSession(previous, exercise.id));
                     setSelection(null);
+                    setWritten(null);
                   }} />
-              ) : selectedOption ? (
+              ) : answer?.trim() ? (
                 <AppButton label="Comprobar respuesta" onPress={() => {
-                  setSession(previous => submitDayOneAnswer(previous, exercise.id, selectedOption));
+                  setSession(previous => submitDayOneAnswer(previous, exercise.id, answer));
                 }} />
-              ) : <Text style={styles.body}>Selecciona una opción para comprobar tu respuesta.</Text>}
+              ) : <Text style={styles.body}>{writing ? 'Escribe una respuesta para comprobarla.' : 'Selecciona una opción para comprobar tu respuesta.'}</Text>}
             </View>
           )}
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

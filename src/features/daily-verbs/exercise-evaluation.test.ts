@@ -33,3 +33,31 @@ describe('Corrección local por identificador de opción', () => {
     expect(JSON.stringify(exercise)).toBe(before);
   });
 });
+
+describe('Corrección estricta de escritura, separada de los IDs de opción', () => {
+  const written: DailyVerbExercise = {
+    id: 'written', verbId: 'work', type: 'fill-in-the-blank',
+    question: 'I ___ tomorrow.', correctAnswer: 'will work',
+  };
+  test.each(['will work', ' WILL WORK ', '\tWill Work\n'])('Acepta espacios exteriores y mayúsculas: %s', answer => {
+    const result = evaluateExercise(written, answer, date);
+    expect(result.isCorrect).toBe(true);
+    expect(result.studentAnswer).toBe(answer);
+  });
+  test.each(['', '   ', '\t\n'])('Rechaza escritura vacía: %s', answer => {
+    expect(() => evaluateExercise(written, answer, date)).toThrow('Escribe');
+  });
+  test.each(['will worked', 'work', 'I will work', 'will work.', 'will  work', 'will\twork', 'work-option-2'])('No acepta una forma distinta: %s', answer => {
+    expect(evaluateExercise(written, answer, date).isCorrect).toBe(false);
+  });
+  test('No interpreta textos como identificadores ni IDs como texto', () => {
+    expect(() => evaluateExercise(exercise, 'Respuesta', date)).toThrow('opción');
+    expect(evaluateExercise(written, 'a', date).isCorrect).toBe(false);
+    expect(() => evaluateExercise({ ...written, options: exercise.options }, 'will work', date)).toThrow();
+  });
+  test('Rechaza una clave vacía, puntuación en la clave y fecha inválida', () => {
+    expect(() => evaluateExercise({ ...written, correctAnswer: '' }, 'a', date)).toThrow();
+    expect(() => evaluateExercise({ ...written, correctAnswer: 'will work.' }, 'a', date)).toThrow();
+    expect(() => evaluateExercise(written, 'will work', 'sin-fecha')).toThrow('fecha');
+  });
+});

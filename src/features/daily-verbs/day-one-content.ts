@@ -90,7 +90,8 @@ export interface DayOneExercise extends DailyVerbExercise {
 
 export function getDayOneFeedback(exercise: DayOneExercise, isCorrect: boolean) {
   if (!isCorrect) return { correct: false, message: 'Todavía no. Inténtalo nuevamente.' } as const;
-  const answer = exercise.options!.find(option => option.id === exercise.correctAnswer)!.text;
+  const answer = exercise.type === 'fill-in-the-blank' ? exercise.correctAnswer :
+    exercise.options!.find(option => option.id === exercise.correctAnswer)!.text;
   const [before, after] = exercise.question.split('___');
   return {
     correct: true, message: '¡Correcto! Puedes continuar.',
@@ -99,16 +100,23 @@ export function getDayOneFeedback(exercise: DayOneExercise, isCorrect: boolean) 
   } as const;
 }
 
+// One written question per verb, covering all three tenses across the lesson.
+const writtenTenses: Record<string, VerbTense> = {
+  go: 'present', eat: 'past', work: 'future', buy: 'present', drive: 'past',
+};
+
 export const DAY_ONE_EXERCISES: DayOneExercise[] = selectedIds.flatMap(id => {
   const verb = approved.find(item => item.id === id)!;
   return tenses.map((tense, i) => ({
     id: `${id}-${tense}-question`, verbId: id, tense,
-    type: 'multiple-choice' as const,
+    type: writtenTenses[id] === tense ? 'fill-in-the-blank' as const : 'multiple-choice' as const,
     question: verb.questions[i],
     completedSentence: verb.questions[i].replace('___', verb.answers[i]),
     spanishSentence: verb.questionTranslations[i],
-    options: verb.answers.map((text, j) => ({ id: `${id}-option-${j}`, text })),
-    correctAnswer: `${id}-option-${i}`,
+    ...(writtenTenses[id] === tense ? {} : {
+      options: verb.answers.map((text, j) => ({ id: `${id}-option-${j}`, text })),
+    }),
+    correctAnswer: writtenTenses[id] === tense ? verb.answers[i] : `${id}-option-${i}`,
     explanation: `${TENSE_LABELS[tense]}: ${verb.forms[i]}. ` + (
       tense === 'present' ? 'Con I usamos la forma base para una rutina.' :
       tense === 'past' ? 'Yesterday significa ayer: usamos la forma de pasado.' :
