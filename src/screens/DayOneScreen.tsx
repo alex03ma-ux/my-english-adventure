@@ -7,8 +7,9 @@ import { theme } from '../theme/theme';
 import { DAY_ONE_EXERCISES, DAY_ONE_LESSON, getDayOneFeedback, TENSE_LABELS } from '../features/daily-verbs/day-one-content';
 import {
   advanceDayOneSession, createDayOneSession, getDayOneSummary,
-  submitDayOneAnswer, TEMPORARY_PROGRESS_NOTICE,
+  revealListeningTranscript, submitDayOneAnswer, TEMPORARY_PROGRESS_NOTICE,
 } from '../features/daily-verbs/day-one-session';
+import { createListeningAudio, type AudioStatus } from '../features/daily-verbs/listening-audio';
 
 const newSession = () => createDayOneSession(DAY_ONE_LESSON.id, DAY_ONE_EXERCISES);
 
@@ -19,11 +20,32 @@ export default function DayOneScreen() {
   const [selection, setSelection] = useState<{ exerciseId: string; optionId: string } | null>(null);
   const [written, setWritten] = useState<{ exerciseId: string; text: string } | null>(null);
   const scroll = useRef<ScrollView>(null);
+  const audio = useRef<ReturnType<typeof createListeningAudio> | null>(null);
+  const [audioStatus, setAudioStatus] = useState<AudioStatus>('ready');
   const reset = useCallback(() => {
     setStudying(true); setVerbIndex(0); setSession(newSession()); setSelection(null); setWritten(null);
   }, []);
   // Re-entering this route starts fresh, even if a navigator kept it mounted.
-  useFocusEffect(useCallback(() => { reset(); }, [reset]));
+  useFocusEffect(useCallback(() => {
+    reset();
+    return () => audio.current?.stop();
+  }, [reset]));
+  useEffect(() => {
+    audio.current = createListeningAudio();
+    const stop = () => audio.current?.stop();
+    const visibility = () => { if (document.hidden) stop(); };
+    if (Platform.OS === 'web') {
+      window.addEventListener('pagehide', stop);
+      document.addEventListener('visibilitychange', visibility);
+    }
+    return () => {
+      stop();
+      if (Platform.OS === 'web') {
+        window.removeEventListener('pagehide', stop);
+        document.removeEventListener('visibilitychange', visibility);
+      }
+    };
+  }, []);
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [studying, verbIndex, session.currentIndex, session.phase]);
@@ -31,6 +53,7 @@ export default function DayOneScreen() {
   const verb = DAY_ONE_LESSON.verbs[verbIndex];
   const exercise = session.exercises[session.currentIndex];
   const exerciseContent = DAY_ONE_EXERCISES.find(item => item.id === exercise.id)!;
+  const exerciseVerb = DAY_ONE_LESSON.verbs.find(item => item.id === exercise.verbId)!;
   const solved = session.solvedExerciseIds.includes(exercise.id);
   const attempts = session.attempts.filter(attempt => attempt.exerciseId === exercise.id);
   const feedback = attempts.at(-1);
@@ -38,6 +61,12 @@ export default function DayOneScreen() {
   const summary = getDayOneSummary(session);
   const selectedOption = selection?.exerciseId === exercise.id ? selection.optionId : null;
   const writing = exercise.type === 'fill-in-the-blank';
+  const listening = exercise.type === 'listening';
+  const transcriptVisible = session.transcriptExerciseIds.includes(exercise.id);
+  useEffect(() => {
+    audio.current?.stop(); setAudioStatus('ready');
+    return () => audio.current?.stop();
+  }, [exercise.id, studying, session.phase]);
   const writtenText = written?.exerciseId === exercise.id ? written.text : '';
   const answer = writing ? writtenText : selectedOption;
 
@@ -80,23 +109,50 @@ export default function DayOneScreen() {
                 <Text style={styles.body}>Aciertos al primer intento: {summary.firstTryCorrectAnswers}</Text>
                 <Text style={styles.body}>Errores: {summary.incorrectAttempts}</Text>
                 <Text style={styles.body}>Comprobaciones totales: {summary.totalAttempts}</Text>
+                <Text style={styles.body}>Escuchas realizadas como lectura alternativa: {summary.readingAlternatives}</Text>
               </View>
               <AppButton label="Volver a estudiar y practicar" onPress={reset} />
             </View>
           ) : (
             <View style={styles.card}>
-              <Text style={styles.caption}>PREGUNTA {session.currentIndex + 1} DE 15 · {TENSE_LABELS[exerciseContent.tense]}</Text>
-              <Text style={styles.body}>Verbo: {DAY_ONE_LESSON.verbs.find(v => v.id === exercise.verbId)?.baseForm} · {writing ? 'Escribe únicamente la forma verbal que falta, no la oración completa. Ejemplo con otro verbo: ‘I ___ English every day.’ → escribe ‘study’.' : 'Elige la forma que completa la frase.'}</Text>
-              <Text accessibilityRole="header" style={styles.heading}>{exercise.question}</Text>
+              <Text style={styles.caption}>PREGUNTA {session.currentIndex + 1} DE 15 · {listening ? 'ESCUCHA' : TENSE_LABELS[exerciseContent.tense]}</Text>
+              {listening ? (
+                <View style={styles.options}>
+                  <Text accessibilityRole="header" style={styles.heading}>Escucha y elige el significado en español</Text>
+                  <AppButton label="Escuchar" onPress={() => audio.current?.play(exerciseContent.completedSentence, setAudioStatus)} />
+                  <Text accessibilityLiveRegion="polite" style={styles.body}>
+                    {audioStatus === 'unavailable' ? 'No hay voz inglesa disponible aquí. Puedes volver a intentar o usar la transcripción.' :
+                      audioStatus === 'error' ? 'No se pudo reproducir. Puedes reintentar o usar la transcripción.' :
+                      audioStatus === 'speaking' ? 'Reproduciendo… Puedes repetir sin penalización.' :
+                      audioStatus === 'starting' ? 'Solicitando reproducción. Si no oyes nada, usa la transcripción o vuelve a intentar.' :
+                      'Puedes escuchar cuantas veces necesites, sin penalización.'}
+                  </Text>
+                  {!transcriptVisible && !solved && <AppButton label="No puedo escuchar: mostrar transcripción" variant="secondary"
+                    onPress={() => {
+                      audio.current?.stop(); setAudioStatus('ready');
+                      setSession(previous => revealListeningTranscript(previous, exercise.id));
+                    }} />}
+                  {transcriptVisible && !solved && <View style={styles.notice}>
+                    <Text style={styles.body}>Lectura alternativa · Sin penalización</Text>
+                    <Text style={styles.english}>{exerciseContent.completedSentence}</Text>
+                  </View>}
+                </View>
+              ) : <>
+                <Text style={styles.body}>{writing
+                  ? `Completa la oración con la forma correcta del verbo ${exerciseVerb.baseForm} (${exerciseVerb.translation}).`
+                  : `Verbo: ${exerciseVerb.baseForm} · Elige la forma que completa la frase.`}</Text>
+                <Text accessibilityRole="header" style={styles.heading}>{exercise.question}</Text>
+              </>}
               {writing ? (
                 <View style={styles.options}>
+                  <Text style={styles.body}>Escribe solo la palabra o forma verbal que falta, no toda la oración.</Text>
                   <Text style={styles.body}>Tu respuesta en inglés</Text>
                   <TextInput key={exercise.id} accessibilityLabel="Forma verbal en inglés"
                     value={writtenText} editable={!solved} autoCapitalize="none" autoCorrect={false}
                     spellCheck={false} textContentType="none" style={[styles.option, styles.english]}
                     onChangeText={text => setWritten({ exerciseId: exercise.id, text })} />
                 </View>
-              ) : <View accessibilityRole="radiogroup" accessibilityLabel="Opciones de respuesta" style={styles.options}>
+              ) : <View accessibilityRole="radiogroup" accessibilityLabel={listening ? 'Significados en español' : 'Opciones de respuesta'} style={styles.options}>
                 {exercise.options!.map(option => (
                   <Pressable key={option.id} accessibilityRole="radio" disabled={solved}
                     accessibilityState={{ checked: selectedOption === option.id, disabled: solved }}
@@ -124,6 +180,7 @@ export default function DayOneScreen() {
               {solved ? (
                 <AppButton label={session.currentIndex === 14 ? 'Ver resumen' : 'Siguiente pregunta'}
                   onPress={() => {
+                    audio.current?.stop();
                     setSession(previous => advanceDayOneSession(previous, exercise.id));
                     setSelection(null);
                     setWritten(null);

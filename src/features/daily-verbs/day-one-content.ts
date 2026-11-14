@@ -90,9 +90,8 @@ export interface DayOneExercise extends DailyVerbExercise {
 
 export function getDayOneFeedback(exercise: DayOneExercise, isCorrect: boolean) {
   if (!isCorrect) return { correct: false, message: 'Todavía no. Inténtalo nuevamente.' } as const;
-  const answer = exercise.type === 'fill-in-the-blank' ? exercise.correctAnswer :
-    exercise.options!.find(option => option.id === exercise.correctAnswer)!.text;
   const [before, after] = exercise.question.split('___');
+  const answer = exercise.completedSentence.slice(before.length, exercise.completedSentence.length - after.length);
   return {
     correct: true, message: '¡Correcto! Puedes continuar.',
     english: exercise.completedSentence, spanish: exercise.spanishSentence,
@@ -105,16 +104,30 @@ const writtenTenses: Record<string, VerbTense> = {
   go: 'present', eat: 'past', work: 'future', buy: 'present', drive: 'past',
 };
 
+const listeningTenses: Record<string, VerbTense> = {
+  go: 'past', eat: 'future', work: 'present', buy: 'future', drive: 'future',
+};
+// Same action and similar structures: no English or tense hints in the options.
+const listeningMeanings: Record<string, string[]> = {
+  go: ['Voy a la escuela todos los días.', 'Fui a la escuela ayer.', 'Iré a la escuela mañana.'],
+  eat: ['Como arroz todos los días.', 'Comí arroz ayer.', 'Comeré arroz mañana.'],
+  work: ['Trabajo en casa todos los días.', 'Trabajé en casa ayer.', 'Trabajaré en casa mañana.'],
+  buy: ['Compro un libro cada semana.', 'Compré un libro ayer.', 'Compraré un libro mañana.'],
+  drive: ['Conduzco hasta la tienda cada día.', 'Conduje hasta la tienda ayer.', 'Conduciré hasta la tienda mañana.'],
+};
+
 export const DAY_ONE_EXERCISES: DayOneExercise[] = selectedIds.flatMap(id => {
   const verb = approved.find(item => item.id === id)!;
   return tenses.map((tense, i) => ({
     id: `${id}-${tense}-question`, verbId: id, tense,
-    type: writtenTenses[id] === tense ? 'fill-in-the-blank' as const : 'multiple-choice' as const,
+    type: writtenTenses[id] === tense ? 'fill-in-the-blank' as const :
+      listeningTenses[id] === tense ? 'listening' as const : 'multiple-choice' as const,
     question: verb.questions[i],
     completedSentence: verb.questions[i].replace('___', verb.answers[i]),
     spanishSentence: verb.questionTranslations[i],
     ...(writtenTenses[id] === tense ? {} : {
-      options: verb.answers.map((text, j) => ({ id: `${id}-option-${j}`, text })),
+      options: (listeningTenses[id] === tense ? listeningMeanings[id] : verb.answers)
+        .map((text, j) => ({ id: `${id}-option-${j}`, text })),
     }),
     correctAnswer: writtenTenses[id] === tense ? verb.answers[i] : `${id}-option-${i}`,
     explanation: `${TENSE_LABELS[tense]}: ${verb.forms[i]}. ` + (

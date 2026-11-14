@@ -42,15 +42,18 @@ describe('Contenido aprobado del Día 1', () => {
         .toEqual(['present', 'past', 'future']);
     }
   });
-  test('Hay diez preguntas de selección y cinco escritas, una escrita por verbo', () => {
-    expect(DAY_ONE_EXERCISES.filter(e => e.type === 'multiple-choice')).toHaveLength(10);
+  test('Hay cinco preguntas por modalidad con la distribución aprobada', () => {
+    expect(DAY_ONE_EXERCISES.filter(e => e.type === 'multiple-choice')).toHaveLength(5);
     expect(DAY_ONE_EXERCISES.filter(e => e.type === 'fill-in-the-blank')).toHaveLength(5);
+    expect(DAY_ONE_EXERCISES.filter(e => e.type === 'listening')).toHaveLength(5);
+    expect(DAY_ONE_EXERCISES.filter(e => e.type === 'listening').map(e => [e.verbId, e.tense]))
+      .toEqual([['go', 'past'], ['eat', 'future'], ['work', 'present'], ['buy', 'future'], ['drive', 'future']]);
     expect(DAY_ONE_EXERCISES.filter(e => e.type === 'fill-in-the-blank').map(e => [e.verbId, e.tense]))
       .toEqual([['go', 'present'], ['eat', 'past'], ['work', 'future'], ['buy', 'present'], ['drive', 'past']]);
   });
   test('Cada pregunta tiene una respuesta válida, sin opciones en escritura', () => {
     for (const exercise of DAY_ONE_EXERCISES) {
-      if (exercise.type === 'multiple-choice') {
+      if (exercise.type !== 'fill-in-the-blank') {
         expect(exercise.options).toHaveLength(3);
         expect(new Set(exercise.options!.map(o => o.text)).size).toBe(3);
         expect(exercise.options!.filter(o => evaluateExercise(exercise, o.id).isCorrect)).toHaveLength(1);
@@ -65,7 +68,7 @@ describe('Contenido aprobado del Día 1', () => {
     let session = createDayOneSession(DAY_ONE_LESSON.id, DAY_ONE_EXERCISES);
     for (const exercise of session.exercises) {
       expect(advanceDayOneSession(session, exercise.id)).toBe(session);
-      const wrong = exercise.type === 'multiple-choice'
+      const wrong = exercise.type !== 'fill-in-the-blank'
         ? exercise.options!.find(o => o.id !== exercise.correctAnswer)!.id : 'incorrect';
       if (exercise.type === 'fill-in-the-blank') {
         expect(submitDayOneAnswer(session, exercise.id, '   ')).toBe(session);
@@ -112,7 +115,7 @@ describe('Contenido aprobado del Día 1', () => {
         expect(feedback.before + feedback.answer + feedback.after).toBe(content.completedSentence);
       }
       expect(getDayOneFeedback(content, false)).toEqual({ correct: false, message: 'Todavía no. Inténtalo nuevamente.' });
-      if (content.type === 'multiple-choice') {
+      if (content.type !== 'fill-in-the-blank') {
         expect(content.options!.filter(o => evaluateExercise(exercise, o.id).isCorrect)).toHaveLength(1);
       } else {
         expect(exercise.options).toBeUndefined();
@@ -127,6 +130,26 @@ describe('Contenido aprobado del Día 1', () => {
       const times = mixed.filter(e => e.verbId === verb.id).map(e => e.tense);
       expect([...times].sort()).toEqual(['future', 'past', 'present']);
       expect(times).not.toEqual(['present', 'past', 'future']);
+    }
+  });
+  test('Escucha conserva oración e ID, y una única traducción española correcta tras mezclar', () => {
+    const session = createDayOneSession(DAY_ONE_LESSON.id, DAY_ONE_EXERCISES, () => 0.3);
+    for (const type of ['listening', 'multiple-choice', 'fill-in-the-blank']) {
+      expect(session.exercises.filter(e => e.type === type)).toHaveLength(5);
+    }
+    for (const exercise of session.exercises.filter(e => e.type === 'listening')) {
+      const original = DAY_ONE_EXERCISES.find(e => e.id === exercise.id)!;
+      expect(exercise.question).toBe(original.question);
+      const correct = exercise.options!.find(o => o.id === exercise.correctAnswer)!;
+      expect(correct.text).toBe(original.spanishSentence);
+      expect(exercise.options!.map(o => o.text).sort()).toEqual(original.options!.map(o => o.text).sort());
+      expect(exercise.options!.every(o => !o.text.startsWith('I '))).toBe(true);
+      const feedback = getDayOneFeedback(original, true);
+      expect(feedback.correct).toBe(true);
+      if (feedback.correct) {
+        expect(feedback.before + feedback.answer + feedback.after).toBe(original.completedSentence);
+        expect(feedback.spanish).toBe(correct.text);
+      }
     }
   });
 });

@@ -25,12 +25,30 @@ describe('Corrección local por identificador de opción', () => {
   });
   test('Rechaza opciones duplicadas y tipos aún no implementados', () => {
     expect(() => evaluateExercise({ ...exercise, options: [exercise.options![0], exercise.options![0]] }, 'a', date)).toThrow();
-    expect(() => evaluateExercise({ ...exercise, type: 'listening' }, 'a', date)).toThrow();
+    expect(() => evaluateExercise({ ...exercise, type: 'translation' }, 'a', date)).toThrow();
   });
   test('Rechaza una fecha inválida sin alterar el ejercicio', () => {
     const before = JSON.stringify(exercise);
     expect(() => evaluateExercise(exercise, 'a', 'sin-fecha')).toThrow();
     expect(JSON.stringify(exercise)).toBe(before);
+  });
+});
+
+describe('Evaluación auditiva por identificadores de significado', () => {
+  const listening: DailyVerbExercise = {
+    id: 'audio', verbId: 'go', type: 'listening', question: 'I ___ yesterday.',
+    options: [{ id: 'meaning-a', text: 'Fui ayer.' }, { id: 'meaning-b', text: 'Iré mañana.' }, { id: 'meaning-c', text: 'Voy cada día.' }],
+    correctAnswer: 'meaning-a',
+  };
+  test('Acepta solo el identificador correcto y registra errores', () => {
+    expect(evaluateExercise(listening, 'meaning-a', date).isCorrect).toBe(true);
+    expect(evaluateExercise(listening, 'meaning-b', date).isCorrect).toBe(false);
+    expect(() => evaluateExercise(listening, 'Fui ayer.', date)).toThrow();
+    expect(() => evaluateExercise(listening, '', date)).toThrow();
+  });
+  test('Rechaza escucha sin opciones o con una clave inexistente', () => {
+    expect(() => evaluateExercise({ ...listening, options: undefined }, 'meaning-a', date)).toThrow();
+    expect(() => evaluateExercise({ ...listening, correctAnswer: 'missing' }, 'meaning-a', date)).toThrow();
   });
 });
 

@@ -3,7 +3,7 @@ import type { DailyVerbExercise, ExerciseAttempt } from './exercise.types';
 // Multiple choice compares option IDs; writing compares actual English text.
 export function validateMultipleChoiceExercise(exercise: DailyVerbExercise): void {
   const options = exercise.options;
-  if (exercise.type !== 'multiple-choice' || !exercise.id.trim() ||
+  if (!['multiple-choice', 'listening'].includes(exercise.type) || !exercise.id.trim() ||
       !exercise.verbId.trim() || !exercise.question.trim() || !options || options.length < 2 ||
       options.some(option => !option.id.trim() || !option.text.trim()) ||
       new Set(options.map(option => option.id)).size !== options.length ||
@@ -13,7 +13,7 @@ export function validateMultipleChoiceExercise(exercise: DailyVerbExercise): voi
 }
 
 export function validatePracticeExercise(exercise: DailyVerbExercise): void {
-  if (exercise.type === 'multiple-choice') return validateMultipleChoiceExercise(exercise);
+  if (exercise.type === 'multiple-choice' || exercise.type === 'listening') return validateMultipleChoiceExercise(exercise);
   if (exercise.type !== 'fill-in-the-blank' || !exercise.id.trim() ||
       !exercise.verbId.trim() || !exercise.question.trim() ||
       exercise.question.split('___').length !== 2 || !exercise.correctAnswer.trim() ||
@@ -33,7 +33,7 @@ export function evaluateExercise(
 ): ExerciseAttempt {
   validatePracticeExercise(exercise);
   let isCorrect: boolean;
-  if (exercise.type === 'multiple-choice') {
+  if (exercise.type === 'multiple-choice' || exercise.type === 'listening') {
     if (!exercise.options!.some(option => option.id === studentAnswer)) {
       throw new Error('Selecciona una opción válida antes de comprobar.');
     }

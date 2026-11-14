@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  advanceDayOneSession, createDayOneSession as createMixedSession, getDayOneSummary, mixPracticeExercises, submitDayOneAnswer,
+  advanceDayOneSession, createDayOneSession as createMixedSession, getDayOneSummary, mixPracticeExercises, revealListeningTranscript, submitDayOneAnswer,
 } from './day-one-session';
 import type { DailyVerbExercise } from './exercise.types';
 
@@ -26,6 +26,32 @@ function seeded(seed: number) {
 }
 
 describe('Mezcla de práctica independiente del contenido', () => {
+  test('La transcripción es explícita, idempotente y no cambia intentos ni desbloquea preguntas', () => {
+    const source = questions().map((e, i) => i % 3 === 0 ? { ...e, type: 'listening' as const } : e);
+    let session = createMixedSession('listening', source, seeded(4));
+    expect(session.transcriptExerciseIds).toEqual([]);
+    for (const exercise of session.exercises) {
+      const before = session;
+      if (exercise.type === 'listening') {
+        session = revealListeningTranscript(session, exercise.id);
+        expect(session.attempts).toBe(before.attempts);
+        expect(session.exercises).toBe(before.exercises);
+        expect(session.solvedExerciseIds).toBe(before.solvedExerciseIds);
+        expect(revealListeningTranscript(session, exercise.id)).toBe(session);
+        expect(advanceDayOneSession(session, exercise.id)).toBe(session);
+        session = submitDayOneAnswer(session, exercise.id, 'wrong', date);
+        expect(advanceDayOneSession(session, exercise.id)).toBe(session);
+      } else expect(revealListeningTranscript(session, exercise.id)).toBe(session);
+      session = submitDayOneAnswer(session, exercise.id, 'right', date);
+      expect(submitDayOneAnswer(session, exercise.id, 'right', date)).toBe(session);
+      expect(getDayOneSummary(session)).toBeNull();
+      session = advanceDayOneSession(session, exercise.id);
+    }
+    expect(getDayOneSummary(session)).toMatchObject({
+      totalAttempts: 20, incorrectAttempts: 5, correctAnswers: 15, readingAlternatives: 5,
+    });
+    expect(revealListeningTranscript(session, session.exercises[14].id)).toBe(session);
+  });
   test('Conserva textos, claves y tipos en una sesión mixta; cuenta escritura vacía, errores y aciertos', () => {
     const source = questions().map((exercise, i) => i % 3 === 0
       ? { ...exercise, type: 'fill-in-the-blank' as const, question: 'I ___ tomorrow.', options: undefined, correctAnswer: 'will work' }

@@ -13,6 +13,7 @@ export interface DayOneSession {
   currentIndex: number;
   attempts: readonly ExerciseAttempt[];
   solvedExerciseIds: readonly string[];
+  transcriptExerciseIds: readonly string[];
   phase: 'practice' | 'completed';
 }
 
@@ -20,6 +21,7 @@ export interface DayOneSummary extends DailyPracticeResult {
   totalAttempts: number;
   incorrectAttempts: number;
   firstTryCorrectAnswers: number;
+  readingAlternatives: number;
 }
 
 function shuffled<T>(items: readonly T[], random: () => number): T[] {
@@ -53,7 +55,7 @@ export function mixPracticeExercises<T extends DailyVerbExercise>(
       const exercise = groups.get(id)!.shift()!;
       result.push({
         ...exercise,
-        ...(exercise.type === 'multiple-choice'
+        ...(['multiple-choice', 'listening'].includes(exercise.type)
           ? { options: shuffled(exercise.options!.map(option => ({ ...option })), random) }
           : {}),
       });
@@ -83,8 +85,15 @@ export function createDayOneSession(
   return {
     lessonId,
     exercises: mixPracticeExercises(exercises, random),
-    currentIndex: 0, attempts: [], solvedExerciseIds: [], phase: 'practice',
+    currentIndex: 0, attempts: [], solvedExerciseIds: [], transcriptExerciseIds: [], phase: 'practice',
   };
+}
+
+export function revealListeningTranscript(session: DayOneSession, exerciseId: string): DayOneSession {
+  const exercise = session.exercises[session.currentIndex];
+  if (session.phase !== 'practice' || exercise?.id !== exerciseId || exercise.type !== 'listening' ||
+      session.solvedExerciseIds.includes(exerciseId) || session.transcriptExerciseIds.includes(exerciseId)) return session;
+  return { ...session, transcriptExerciseIds: [...session.transcriptExerciseIds, exerciseId] };
 }
 
 export function submitDayOneAnswer(
@@ -131,6 +140,7 @@ export function getDayOneSummary(session: DayOneSession): DayOneSummary | null {
     totalAttempts: session.attempts.length,
     incorrectAttempts: session.attempts.filter(attempt => !attempt.isCorrect).length,
     firstTryCorrectAnswers: [...firstAttempts.values()].filter(attempt => attempt.isCorrect).length,
+    readingAlternatives: session.transcriptExerciseIds.length,
     attempts: session.attempts.map(attempt => ({ ...attempt })),
   };
 }
