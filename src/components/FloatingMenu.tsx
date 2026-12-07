@@ -5,10 +5,12 @@ import AppButton from './AppButton';
 import AppIcon, { type AppIconName } from './AppIcon';
 import BrandTitle from './BrandTitle';
 import { theme } from '../theme/theme';
+import { router } from 'expo-router';
 
 type Props = { onHome: () => void; onProject: () => void };
-const entries: { label: string; icon: AppIconName; action?: 'home' | 'project' }[] = [
+const entries: { label: string; icon: AppIconName; action?: 'home' | 'project' | 'review' }[] = [
   { label: 'Inicio', icon: 'home', action: 'home' },
+  { label: 'Centro de repaso', icon: 'levels', action: 'review' },
   { label: 'Juegos interactivos', icon: 'games' },
   { label: 'Progreso y niveles', icon: 'levels' },
   { label: 'Ranking y logros', icon: 'achievements' },
@@ -59,9 +61,10 @@ export default function FloatingMenu({ onHome, onProject }: Props) {
   const { width } = useWindowDimensions();
   const panoramaMargin = Math.max(0, (width - theme.layout.maxWidth) / 2);
   const close = () => changeMode(null);
-  const navigate = (action: 'home' | 'project') => {
+  const navigate = (action: 'home' | 'project' | 'review') => {
     close();
-    if (action === 'home') onHome(); else onProject();
+    if (action === 'review') router.push('/review');
+    else if (action === 'home') onHome(); else onProject();
   };
   const openOnHover = () => {
     // Touch screens must not open the panel through emulated mouse events.

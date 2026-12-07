@@ -37,6 +37,7 @@ builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<MyEnglishAdventure.Api.Services.PasswordService>();
 builder.Services.AddScoped<MyEnglishAdventure.Api.Services.JwtTokenService>();
+builder.Services.AddScoped<MyEnglishAdventure.Api.Services.MyEnglishAdventureConnectionFactory>();
 
 
 // Add services to the container.
@@ -49,7 +50,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 
-app.MapGet("/api/health/database", async (IConfiguration configuration) =>
+app.MapGet("/api/health/database", async (IConfiguration configuration,
+    MyEnglishAdventure.Api.Services.MyEnglishAdventureConnectionFactory connectionFactory) =>
 {
     var connectionString = configuration.GetConnectionString("DefaultConnection");
 
@@ -62,10 +64,7 @@ app.MapGet("/api/health/database", async (IConfiguration configuration) =>
 
     try
     {
-        await using var connection =
-            new MySqlConnector.MySqlConnection(connectionString);
-
-        await connection.OpenAsync();
+        await using var connection = await connectionFactory.OpenAsync();
 
         return Results.Ok(new
         {
@@ -113,7 +112,8 @@ app.MapPost(
     async (
         MyEnglishAdventure.Api.Models.StudentRegistration request,
         MyEnglishAdventure.Api.Services.PasswordService passwordService,
-        IConfiguration configuration) =>
+        IConfiguration configuration,
+        MyEnglishAdventure.Api.Services.MyEnglishAdventureConnectionFactory connectionFactory) =>
     {
         var name = request.Name?.Trim();
         var email = request.Email?.Trim().ToLowerInvariant();
@@ -160,10 +160,7 @@ app.MapPost(
 
         try
         {
-            await using var connection =
-                new MySqlConnector.MySqlConnection(connectionString);
-
-            await connection.OpenAsync();
+            await using var connection = await connectionFactory.OpenAsync();
 
             await using (var check = connection.CreateCommand())
             {
@@ -300,7 +297,8 @@ app.MapPost(
         }
     });
 
-app.MapGet("/api/verbs", async (IConfiguration configuration) =>
+app.MapGet("/api/verbs", async (IConfiguration configuration,
+    MyEnglishAdventure.Api.Services.MyEnglishAdventureConnectionFactory connectionFactory) =>
 {
     var connectionString =
         configuration.GetConnectionString("DefaultConnection");
@@ -314,10 +312,7 @@ app.MapGet("/api/verbs", async (IConfiguration configuration) =>
 
     try
     {
-        await using var connection =
-            new MySqlConnector.MySqlConnection(connectionString);
-
-        await connection.OpenAsync();
+        await using var connection = await connectionFactory.OpenAsync();
 
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -362,7 +357,8 @@ app.MapPost("/api/students/login", async (
    MyEnglishAdventure.Api.Models.StudentLogin request,
    MyEnglishAdventure.Api.Services.PasswordService passwordService,
    MyEnglishAdventure.Api.Services.JwtTokenService jwtTokenService,
-   IConfiguration configuration) =>
+   IConfiguration configuration,
+   MyEnglishAdventure.Api.Services.MyEnglishAdventureConnectionFactory connectionFactory) =>
 
 {
     var email = request.Email?.Trim().ToLowerInvariant();
@@ -388,10 +384,7 @@ app.MapPost("/api/students/login", async (
 
     try
     {
-        await using var connection =
-            new MySqlConnector.MySqlConnection(connectionString);
-
-        await connection.OpenAsync();
+        await using var connection = await connectionFactory.OpenAsync();
 
         await using var command = connection.CreateCommand();
 
@@ -472,7 +465,8 @@ app.MapGet("/api/students/me", (
 
 app.MapGet("/api/students/progress", async (
     System.Security.Claims.ClaimsPrincipal user,
-    IConfiguration configuration) =>
+    IConfiguration configuration,
+    MyEnglishAdventure.Api.Services.MyEnglishAdventureConnectionFactory connectionFactory) =>
 {
     var studentIdText = user.FindFirst(
         System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
@@ -494,10 +488,7 @@ app.MapGet("/api/students/progress", async (
 
     try
     {
-        await using var connection =
-            new MySqlConnector.MySqlConnection(connectionString);
-
-        await connection.OpenAsync();
+        await using var connection = await connectionFactory.OpenAsync();
 
         await using var command = connection.CreateCommand();
 

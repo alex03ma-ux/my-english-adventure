@@ -25,12 +25,39 @@ describe('Corrección local por identificador de opción', () => {
   });
   test('Rechaza opciones duplicadas y tipos aún no implementados', () => {
     expect(() => evaluateExercise({ ...exercise, options: [exercise.options![0], exercise.options![0]] }, 'a', date)).toThrow();
-    expect(() => evaluateExercise({ ...exercise, type: 'translation' }, 'a', date)).toThrow();
+    expect(() => evaluateExercise({ ...exercise, type: 'word-order' }, 'a', date)).toThrow();
   });
   test('Rechaza una fecha inválida sin alterar el ejercicio', () => {
     const before = JSON.stringify(exercise);
     expect(() => evaluateExercise(exercise, 'a', 'sin-fecha')).toThrow();
     expect(JSON.stringify(exercise)).toBe(before);
+  });
+});
+
+describe('Traducción de una oración completa, sin variantes no aprobadas', () => {
+  const sentence: DailyVerbExercise = {
+    id: 'sentence', verbId: 'work', type: 'translation',
+    question: 'Trabajaré en casa mañana.', correctAnswer: 'I will work at home tomorrow.',
+  };
+  test.each(['I will work at home tomorrow.', 'I will work at home tomorrow', '  i WILL WORK AT HOME TOMORROW.  '])('Acepta presentación equivalente: %s', answer => {
+    const attempt = evaluateExercise(sentence, answer, date);
+    expect(attempt.isCorrect).toBe(true);
+    expect(attempt.studentAnswer).toBe(answer);
+  });
+  test.each(['will work', 'I work at home tomorrow.', 'I will worked at home tomorrow.',
+    'I will work tomorrow.', 'Will work at home tomorrow.', 'I will work at home yesterday.',
+    'I will work at home tomorrow!', 'I will work at home tomorrow..', 'I  will work at home tomorrow.',
+    'I will work at home tomorrow .', 'Tomorrow I will work at home.', '.', 'work-option-2'])('Rechaza omisiones, errores y variantes no aprobadas: %s', answer => {
+    expect(evaluateExercise(sentence, answer, date).isCorrect).toBe(false);
+  });
+  test.each(['', '   ', '\t\n'])('No registra entrada vacía: %s', answer => {
+    expect(() => evaluateExercise(sentence, answer, date)).toThrow('Escribe');
+  });
+  test('No requiere hueco, pero rechaza opciones, claves parciales y claves con puntuación inválida', () => {
+    expect(() => evaluateExercise({ ...sentence, options: exercise.options }, sentence.correctAnswer, date)).toThrow();
+    expect(() => evaluateExercise({ ...sentence, correctAnswer: 'will work' }, sentence.correctAnswer, date)).toThrow();
+    expect(() => evaluateExercise({ ...sentence, correctAnswer: 'I will work!' }, sentence.correctAnswer, date)).toThrow();
+    expect(() => evaluateExercise({ ...sentence, question: 'I ___ tomorrow.' }, sentence.correctAnswer, date)).toThrow();
   });
 });
 

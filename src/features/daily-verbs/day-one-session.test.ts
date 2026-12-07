@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
-  advanceDayOneSession, createDayOneSession as createMixedSession, getDayOneSummary, mixPracticeExercises, revealListeningTranscript, submitDayOneAnswer,
+  advanceDayOneSession, createDayOneSession as createMixedSession, getDayOneResolution, getDayOneSummary,
+  mixPracticeExercises, requestDayOneHint, revealDayOneAnswer, revealListeningTranscript, submitDayOneAnswer,
 } from './day-one-session';
 import type { DailyVerbExercise } from './exercise.types';
 
@@ -15,6 +16,103 @@ function questions(): DailyVerbExercise[] {
 }
 const date = '2026-11-12T12:00:00.000Z';
 
+describe('Pistas, soluciones e independencia', () => {
+  test('Las pistas se solicitan una a una, con máximo tres, sin intentos ni avance', () => {
+    const initial = createMixedSession('hints', questions(), seeded(1));
+    const id = initial.exercises[0].id;
+    let session = initial;
+    expect(session.hintCounts).toEqual({});
+    expect(revealDayOneAnswer(session, id)).toBe(session);
+    expect(requestDayOneHint(session, 'missing')).toBe(session);
+    for (let count = 1; count <= 3; count++) {
+      session = requestDayOneHint(session, id);
+      expect(session.hintCounts[id]).toBe(count);
+      expect(session.attempts).toBe(initial.attempts);
+      expect(session.exercises).toBe(initial.exercises);
+      expect(advanceDayOneSession(session, id)).toBe(session);
+      if (count < 3) expect(revealDayOneAnswer(session, id)).toBe(session);
+    }
+    expect(requestDayOneHint(session, id)).toBe(session);
+    expect(initial.hintCounts).toEqual({});
+    const revealed = revealDayOneAnswer(session, id);
+    expect(revealed.currentIndex).toBe(0);
+    expect(revealed.attempts).toBe(initial.attempts);
+    expect(revealed.solvedExerciseIds).toEqual([]);
+    expect(getDayOneResolution(revealed, id)).toBe('revealed');
+    expect(submitDayOneAnswer(revealed, id, 'right', date)).toBe(revealed);
+    expect(requestDayOneHint(revealed, id)).toBe(revealed);
+    expect(revealDayOneAnswer(revealed, id)).toBe(revealed);
+    const next = advanceDayOneSession(revealed, id);
+    expect(next.currentIndex).toBe(1);
+    expect(advanceDayOneSession(next, id)).toBe(next);
+    expect(requestDayOneHint(next, id)).toBe(next);
+  });
+  test('Acertar con pistas bloquea nuevas ayudas y conserva errores y reintentos', () => {
+    let session = createMixedSession('hints', questions(), seeded(2));
+    const id = session.exercises[0].id;
+    session = submitDayOneAnswer(session, id, 'wrong', date);
+    session = requestDayOneHint(session, id);
+    session = submitDayOneAnswer(session, id, 'right', date);
+    expect(getDayOneResolution(session, id)).toBe('hinted');
+    expect(session.attempts.map(a => a.isCorrect)).toEqual([false, true]);
+    expect(requestDayOneHint(session, id)).toBe(session);
+    expect(revealDayOneAnswer(session, id)).toBe(session);
+    expect(submitDayOneAnswer(session, id, 'right', date)).toBe(session);
+  });
+  test('El resumen clasifica por separado pistas, transcripción y solución', () => {
+    const source = questions().map(e => ({ ...e, type: 'listening' as const }));
+    let session = createMixedSession('summary', source, seeded(3));
+    const order = session.exercises;
+    for (let i = 0; i < 15; i++) {
+      const id = order[i].id;
+      const kind = i % 5;
+      if (i === 0) session = submitDayOneAnswer(session, id, 'wrong', date);
+      if (kind === 1) session = requestDayOneHint(session, id);
+      if (kind === 3 || kind === 4) session = revealListeningTranscript(session, id);
+      if (kind === 4) {
+        session = requestDayOneHint(session, id);
+        session = requestDayOneHint(session, id);
+      }
+      if (kind === 2) {
+        for (let h = 0; h < 3; h++) session = requestDayOneHint(session, id);
+        session = revealDayOneAnswer(session, id);
+        expect(revealListeningTranscript(session, id)).toBe(session);
+      } else session = submitDayOneAnswer(session, id, 'right', date);
+      expect(getDayOneSummary(session)).toBeNull();
+      session = advanceDayOneSession(session, id);
+      expect(session.exercises).toBe(order);
+    }
+    expect(getDayOneSummary(session)).toMatchObject({
+      finishedQuestions: 15, correctAnswers: 12, firstTryCorrectAnswers: 11,
+      independentAnswers: 3, hintedAnswers: 6, transcriptOnlyAnswers: 3,
+      revealedAnswers: 3, totalHints: 18, readingAlternatives: 6,
+      totalAttempts: 13, incorrectAttempts: 1,
+    });
+    const id = order[14].id;
+    expect(requestDayOneHint(session, id)).toBe(session);
+    expect(revealDayOneAnswer(session, id)).toBe(session);
+    const reset = createMixedSession('summary', source, seeded(3));
+    expect(reset.hintCounts).toEqual({});
+    expect(reset.revealedExerciseIds).toEqual([]);
+    expect(reset.transcriptExerciseIds).toEqual([]);
+    expect(reset.attempts).toEqual([]);
+  });
+  test('Es posible terminar con quince soluciones sin inventar aciertos ni comprobaciones', () => {
+    let session = createMixedSession('all-revealed', questions(), seeded(4));
+    for (const exercise of session.exercises) {
+      for (let h = 0; h < 3; h++) session = requestDayOneHint(session, exercise.id);
+      session = revealDayOneAnswer(session, exercise.id);
+      expect(getDayOneSummary(session)).toBeNull();
+      session = advanceDayOneSession(session, exercise.id);
+    }
+    expect(getDayOneSummary(session)).toMatchObject({
+      finishedQuestions: 15, revealedAnswers: 15, correctAnswers: 0,
+      firstTryCorrectAnswers: 0, totalHints: 45, totalAttempts: 0, incorrectAttempts: 0,
+      independentAnswers: 0, hintedAnswers: 0, transcriptOnlyAnswers: 0,
+    });
+  });
+});
+
 // Existing transition tests use an explicit fixture order, independently of
 // mixing. Separate tests below exercise the real randomized session factory.
 function createDayOneSession(lessonId: string, exercises: DailyVerbExercise[]): ReturnType<typeof createMixedSession> {
@@ -26,6 +124,32 @@ function seeded(seed: number) {
 }
 
 describe('Mezcla de práctica independiente del contenido', () => {
+  test('Traducciones completas mantienen reintentos, bloqueo y resumen sin cambiar la sesión base', () => {
+    const source = questions().map((e, i) => i % 3 === 0 ? {
+      ...e, type: 'translation' as const, question: 'Trabajaré en casa mañana.',
+      options: undefined, correctAnswer: 'I will work at home tomorrow.',
+    } : e);
+    let session = createMixedSession('sentences', source, seeded(7));
+    const order = session.exercises;
+    for (const e of order) {
+      if (e.type === 'translation') {
+        const attemptsBefore = session.attempts.length;
+        expect(() => submitDayOneAnswer(session, e.id, '   ', date)).toThrow('Escribe');
+        expect(session.attempts).toHaveLength(attemptsBefore);
+        session = submitDayOneAnswer(session, e.id, 'I work at home tomorrow.', date);
+        expect(advanceDayOneSession(session, e.id)).toBe(session);
+      }
+      const answer = e.type === 'translation' ? '  i WILL WORK AT HOME TOMORROW  ' : e.correctAnswer;
+      session = submitDayOneAnswer(session, e.id, answer, date);
+      expect(submitDayOneAnswer(session, e.id, answer, date)).toBe(session);
+      expect(getDayOneSummary(session)).toBeNull();
+      session = advanceDayOneSession(session, e.id);
+      expect(session.exercises).toBe(order);
+    }
+    expect(getDayOneSummary(session)).toMatchObject({
+      totalQuestions: 15, correctAnswers: 15, totalAttempts: 20, incorrectAttempts: 5, firstTryCorrectAnswers: 10,
+    });
+  });
   test('La transcripción es explícita, idempotente y no cambia intentos ni desbloquea preguntas', () => {
     const source = questions().map((e, i) => i % 3 === 0 ? { ...e, type: 'listening' as const } : e);
     let session = createMixedSession('listening', source, seeded(4));

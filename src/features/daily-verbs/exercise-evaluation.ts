@@ -14,6 +14,14 @@ export function validateMultipleChoiceExercise(exercise: DailyVerbExercise): voi
 
 export function validatePracticeExercise(exercise: DailyVerbExercise): void {
   if (exercise.type === 'multiple-choice' || exercise.type === 'listening') return validateMultipleChoiceExercise(exercise);
+  if (exercise.type === 'translation') {
+    if (!exercise.id.trim() || !exercise.verbId.trim() || !exercise.question.trim() ||
+        exercise.question.includes('___') || exercise.options !== undefined ||
+        !/^I [a-z]+(?: [a-z]+)*\.?$/i.test(exercise.correctAnswer)) {
+      throw new Error('El ejercicio de oración completa no es válido.');
+    }
+    return;
+  }
   if (exercise.type !== 'fill-in-the-blank' || !exercise.id.trim() ||
       !exercise.verbId.trim() || !exercise.question.trim() ||
       exercise.question.split('___').length !== 2 || !exercise.correctAnswer.trim() ||
@@ -24,6 +32,12 @@ export function validatePracticeExercise(exercise: DailyVerbExercise): void {
 
 export function normalizeWrittenAnswer(answer: string): string {
   return answer.trim().toLowerCase();
+}
+
+export function normalizeSentenceAnswer(answer: string): string {
+  // Only case, outer whitespace and one final period are presentation variants.
+  // Do not remove auxiliaries, punctuation inside the sentence or missing words.
+  return answer.trim().toLowerCase().replace(/\.$/, '');
 }
 
 export function evaluateExercise(
@@ -39,9 +53,9 @@ export function evaluateExercise(
     }
     isCorrect = studentAnswer === exercise.correctAnswer;
   } else {
-    const normalized = normalizeWrittenAnswer(studentAnswer);
-    if (!normalized) throw new Error('Escribe una respuesta antes de comprobar.');
-    isCorrect = normalized === normalizeWrittenAnswer(exercise.correctAnswer);
+    if (!studentAnswer.trim()) throw new Error('Escribe una respuesta antes de comprobar.');
+    const normalize = exercise.type === 'translation' ? normalizeSentenceAnswer : normalizeWrittenAnswer;
+    isCorrect = normalize(studentAnswer) === normalize(exercise.correctAnswer);
   }
   if (!attemptedAt.trim() || !Number.isFinite(Date.parse(attemptedAt))) {
     throw new Error('La fecha del intento no es válida.');

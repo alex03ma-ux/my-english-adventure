@@ -37,7 +37,11 @@ export function getNextReviewDate(
 
   const completedSessions = getMasteryProgress(mastery);
 
-  const interval = REVIEW_INTERVALS[completedSessions];
+  // Pending reinforcement keeps the last spaced interval after five successes.
+  // Immediate reinforcement is selected separately, without waiting for this date.
+  const interval = REVIEW_INTERVALS[
+    Math.min(completedSessions, REVIEW_INTERVALS.length - 1)
+  ];
 
   if (interval === undefined) {
     return null;

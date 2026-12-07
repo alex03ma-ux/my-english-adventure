@@ -86,12 +86,16 @@ export interface DayOneExercise extends DailyVerbExercise {
   tense: VerbTense;
   completedSentence: string;
   spanishSentence: string;
+  verbPhrase: string;
+  hints: readonly [string, string, string];
 }
 
 export function getDayOneFeedback(exercise: DayOneExercise, isCorrect: boolean) {
   if (!isCorrect) return { correct: false, message: 'Todavía no. Inténtalo nuevamente.' } as const;
-  const [before, after] = exercise.question.split('___');
-  const answer = exercise.completedSentence.slice(before.length, exercise.completedSentence.length - after.length);
+  const verbStart = exercise.completedSentence.indexOf(exercise.verbPhrase);
+  const before = exercise.completedSentence.slice(0, verbStart);
+  const answer = exercise.verbPhrase;
+  const after = exercise.completedSentence.slice(verbStart + answer.length);
   return {
     correct: true, message: '¡Correcto! Puedes continuar.',
     english: exercise.completedSentence, spanish: exercise.spanishSentence,
@@ -107,29 +111,51 @@ const writtenTenses: Record<string, VerbTense> = {
 const listeningTenses: Record<string, VerbTense> = {
   go: 'past', eat: 'future', work: 'present', buy: 'future', drive: 'future',
 };
-// Same action and similar structures: no English or tense hints in the options.
-const listeningMeanings: Record<string, string[]> = {
-  go: ['Voy a la escuela todos los días.', 'Fui a la escuela ayer.', 'Iré a la escuela mañana.'],
-  eat: ['Como arroz todos los días.', 'Comí arroz ayer.', 'Comeré arroz mañana.'],
-  work: ['Trabajo en casa todos los días.', 'Trabajé en casa ayer.', 'Trabajaré en casa mañana.'],
-  buy: ['Compro un libro cada semana.', 'Compré un libro ayer.', 'Compraré un libro mañana.'],
-  drive: ['Conduzco hasta la tienda cada día.', 'Conduje hasta la tienda ayer.', 'Conduciré hasta la tienda mañana.'],
+// The matching meaning reorders the sentence instead of copying the audio.
+// Distractors change a concrete place, object, action or time; one matches.
+const listeningOptions: Record<string, string[]> = {
+  go: ['Yesterday, I went to the park.', 'Yesterday, I went to school.', 'Tomorrow, I will go to school.'],
+  eat: ['Tomorrow, I will buy rice.', 'Yesterday, I ate rice.', 'Tomorrow, I will eat rice.'],
+  work: ['Every day, I work at home.', 'Every day, I work in a shop.', 'Yesterday, I worked at home.'],
+  buy: ['Tomorrow, I will buy milk.', 'Yesterday, I bought a book.', 'Tomorrow, I will buy a book.'],
+  drive: ['Tomorrow, I will drive to the park.', 'Yesterday, I drove to the shop.', 'Tomorrow, I will drive to the shop.'],
 };
+
+function buildHints(baseForm: string, translation: string, tense: VerbTense, sentence: string): readonly [string, string, string] {
+  const vocabulary: readonly [string, string][] = [
+    ['park', 'Parque'], ['school', 'Escuela'], ['fruit', 'Fruta'], ['bread', 'Pan'],
+    ['rice', 'Arroz'], ['home', 'Casa'], ['shop', 'Tienda'], ['book', 'Libro'], ['milk', 'Leche'],
+  ];
+  const usefulWord = vocabulary.find(([english]) => sentence.toLowerCase().split(/[ .]+/).includes(english));
+  const action = translation.charAt(0).toUpperCase() + translation.slice(1);
+  const conceptual = `${action} = ${baseForm}.` + (usefulWord ? ` ${usefulWord[1]} = ${usefulWord[0]}.` : '');
+  const grammar = tense === 'present'
+    ? 'Con «yo» usamos I y la forma base del verbo. Después van el lugar u objeto y la frecuencia.'
+    : tense === 'past'
+      ? 'Empieza con I y usa el verbo en pasado. Algunos cambian de forma. Yesterday suele ir al final.'
+      : 'Empieza con I will y añade el verbo en su forma base. Después van los complementos y tomorrow.';
+  // A fixed permutation keeps this help stable while the session is active.
+  const words = sentence.replace(/\.$/, '').split(' ');
+  const mixed = [...words.filter((_, i) => i % 2 === 1).reverse(), ...words.filter((_, i) => i % 2 === 0).reverse()];
+  return [conceptual, grammar, `Ordena estas palabras para formar la oración: ${mixed.join(' · ')}`];
+}
 
 export const DAY_ONE_EXERCISES: DayOneExercise[] = selectedIds.flatMap(id => {
   const verb = approved.find(item => item.id === id)!;
   return tenses.map((tense, i) => ({
     id: `${id}-${tense}-question`, verbId: id, tense,
-    type: writtenTenses[id] === tense ? 'fill-in-the-blank' as const :
+    type: writtenTenses[id] === tense ? 'translation' as const :
       listeningTenses[id] === tense ? 'listening' as const : 'multiple-choice' as const,
-    question: verb.questions[i],
+    question: writtenTenses[id] === tense ? verb.questionTranslations[i] : verb.questions[i],
     completedSentence: verb.questions[i].replace('___', verb.answers[i]),
     spanishSentence: verb.questionTranslations[i],
+    verbPhrase: verb.answers[i],
+    hints: buildHints(verb.id, verb.translation, tense, verb.questions[i].replace('___', verb.answers[i])),
     ...(writtenTenses[id] === tense ? {} : {
-      options: (listeningTenses[id] === tense ? listeningMeanings[id] : verb.answers)
+      options: (listeningTenses[id] === tense ? listeningOptions[id] : verb.answers)
         .map((text, j) => ({ id: `${id}-option-${j}`, text })),
     }),
-    correctAnswer: writtenTenses[id] === tense ? verb.answers[i] : `${id}-option-${i}`,
+    correctAnswer: writtenTenses[id] === tense ? verb.questions[i].replace('___', verb.answers[i]) : `${id}-option-${i}`,
     explanation: `${TENSE_LABELS[tense]}: ${verb.forms[i]}. ` + (
       tense === 'present' ? 'Con I usamos la forma base para una rutina.' :
       tense === 'past' ? 'Yesterday significa ayer: usamos la forma de pasado.' :

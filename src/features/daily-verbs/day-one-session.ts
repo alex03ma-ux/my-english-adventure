@@ -4,6 +4,7 @@ import type { DailyPracticeResult, DailyVerbExercise, ExerciseAttempt } from './
 
 export const QUESTIONS_PER_VERB = 3;
 export const DAY_ONE_QUESTION_COUNT = VERBS_PER_DAY * QUESTIONS_PER_VERB;
+export const MAX_HINTS = 3;
 export const TEMPORARY_PROGRESS_NOTICE =
   'Práctica local: el progreso es temporal y se pierde al salir o recargar. No se guarda en tu cuenta.';
 
@@ -14,6 +15,8 @@ export interface DayOneSession {
   attempts: readonly ExerciseAttempt[];
   solvedExerciseIds: readonly string[];
   transcriptExerciseIds: readonly string[];
+  hintCounts: Readonly<Record<string, number>>;
+  revealedExerciseIds: readonly string[];
   phase: 'practice' | 'completed';
 }
 
@@ -22,6 +25,38 @@ export interface DayOneSummary extends DailyPracticeResult {
   incorrectAttempts: number;
   firstTryCorrectAnswers: number;
   readingAlternatives: number;
+  finishedQuestions: number;
+  independentAnswers: number;
+  hintedAnswers: number;
+  transcriptOnlyAnswers: number;
+  revealedAnswers: number;
+  totalHints: number;
+}
+
+export type DayOneResolution = 'pending' | 'independent' | 'hinted' | 'transcript' | 'revealed';
+
+export function getDayOneResolution(session: DayOneSession, exerciseId: string): DayOneResolution {
+  if (session.revealedExerciseIds.includes(exerciseId)) return 'revealed';
+  if (!session.solvedExerciseIds.includes(exerciseId)) return 'pending';
+  if ((session.hintCounts[exerciseId] ?? 0) > 0) return 'hinted';
+  return session.transcriptExerciseIds.includes(exerciseId) ? 'transcript' : 'independent';
+}
+
+export function requestDayOneHint(session: DayOneSession, exerciseId: string): DayOneSession {
+  const count = session.hintCounts[exerciseId] ?? 0;
+  if (session.phase !== 'practice' || session.exercises[session.currentIndex]?.id !== exerciseId ||
+      getDayOneResolution(session, exerciseId) !== 'pending' || count >= MAX_HINTS) return session;
+  return { ...session, hintCounts: { ...session.hintCounts, [exerciseId]: count + 1 } };
+}
+
+export function revealDayOneAnswer(session: DayOneSession, exerciseId: string): DayOneSession {
+  if (session.phase !== 'practice' || session.exercises[session.currentIndex]?.id !== exerciseId ||
+      getDayOneResolution(session, exerciseId) !== 'pending' || (session.hintCounts[exerciseId] ?? 0) !== MAX_HINTS) return session;
+  return { ...session, revealedExerciseIds: [...session.revealedExerciseIds, exerciseId] };
+}
+
+function finishedCount(session: DayOneSession): number {
+  return new Set([...session.solvedExerciseIds, ...session.revealedExerciseIds]).size;
 }
 
 function shuffled<T>(items: readonly T[], random: () => number): T[] {
@@ -85,14 +120,15 @@ export function createDayOneSession(
   return {
     lessonId,
     exercises: mixPracticeExercises(exercises, random),
-    currentIndex: 0, attempts: [], solvedExerciseIds: [], transcriptExerciseIds: [], phase: 'practice',
+    currentIndex: 0, attempts: [], solvedExerciseIds: [], transcriptExerciseIds: [],
+    hintCounts: {}, revealedExerciseIds: [], phase: 'practice',
   };
 }
 
 export function revealListeningTranscript(session: DayOneSession, exerciseId: string): DayOneSession {
   const exercise = session.exercises[session.currentIndex];
   if (session.phase !== 'practice' || exercise?.id !== exerciseId || exercise.type !== 'listening' ||
-      session.solvedExerciseIds.includes(exerciseId) || session.transcriptExerciseIds.includes(exerciseId)) return session;
+      getDayOneResolution(session, exerciseId) !== 'pending' || session.transcriptExerciseIds.includes(exerciseId)) return session;
   return { ...session, transcriptExerciseIds: [...session.transcriptExerciseIds, exerciseId] };
 }
 
@@ -105,7 +141,7 @@ export function submitDayOneAnswer(
   const exercise = session.exercises[session.currentIndex];
   // Ignore stale UI events and repeated submissions of already solved questions.
   if (session.phase !== 'practice' || exercise?.id !== exerciseId ||
-      session.solvedExerciseIds.includes(exerciseId)) return session;
+      getDayOneResolution(session, exerciseId) !== 'pending') return session;
   if (exercise.type === 'fill-in-the-blank' && !studentAnswer.trim()) return session;
   const attempt = evaluateExercise(exercise, studentAnswer, attemptedAt);
   return {
@@ -118,17 +154,26 @@ export function submitDayOneAnswer(
 }
 
 export function advanceDayOneSession(session: DayOneSession, exerciseId: string): DayOneSession {
+  return session.exercises.length === DAY_ONE_QUESTION_COUNT ? advancePracticeSession(session, exerciseId) : session;
+}
+
+// Shared mechanics for a local subset; this does not complete an official day.
+export function advancePracticeSession(session: DayOneSession, exerciseId: string): DayOneSession {
   if (session.phase !== 'practice' || session.exercises[session.currentIndex]?.id !== exerciseId ||
-      !session.solvedExerciseIds.includes(exerciseId)) return session;
+      getDayOneResolution(session, exerciseId) === 'pending') return session;
   if (session.currentIndex === session.exercises.length - 1) {
-    return session.solvedExerciseIds.length === DAY_ONE_QUESTION_COUNT
+    return finishedCount(session) === session.exercises.length
       ? { ...session, phase: 'completed' } : session;
   }
   return { ...session, currentIndex: session.currentIndex + 1 };
 }
 
 export function getDayOneSummary(session: DayOneSession): DayOneSummary | null {
-  if (session.phase !== 'completed' || session.solvedExerciseIds.length !== DAY_ONE_QUESTION_COUNT) return null;
+  return session.exercises.length === DAY_ONE_QUESTION_COUNT ? getPracticeSummary(session) : null;
+}
+
+export function getPracticeSummary(session: DayOneSession): DayOneSummary | null {
+  if (!session.exercises.length || session.phase !== 'completed' || finishedCount(session) !== session.exercises.length) return null;
   const firstAttempts = new Map<string, ExerciseAttempt>();
   for (const attempt of session.attempts) {
     if (!firstAttempts.has(attempt.exerciseId)) firstAttempts.set(attempt.exerciseId, attempt);
@@ -139,8 +184,15 @@ export function getDayOneSummary(session: DayOneSession): DayOneSummary | null {
     correctAnswers: session.solvedExerciseIds.length,
     totalAttempts: session.attempts.length,
     incorrectAttempts: session.attempts.filter(attempt => !attempt.isCorrect).length,
-    firstTryCorrectAnswers: [...firstAttempts.values()].filter(attempt => attempt.isCorrect).length,
+    firstTryCorrectAnswers: [...firstAttempts.values()].filter(attempt => attempt.isCorrect &&
+      !session.revealedExerciseIds.includes(attempt.exerciseId)).length,
     readingAlternatives: session.transcriptExerciseIds.length,
+    finishedQuestions: finishedCount(session),
+    independentAnswers: session.exercises.filter(e => getDayOneResolution(session, e.id) === 'independent').length,
+    hintedAnswers: session.exercises.filter(e => getDayOneResolution(session, e.id) === 'hinted').length,
+    transcriptOnlyAnswers: session.exercises.filter(e => getDayOneResolution(session, e.id) === 'transcript').length,
+    revealedAnswers: session.revealedExerciseIds.length,
+    totalHints: Object.values(session.hintCounts).reduce((sum, count) => sum + count, 0),
     attempts: session.attempts.map(attempt => ({ ...attempt })),
   };
 }
